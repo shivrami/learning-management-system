@@ -1,0 +1,495 @@
+package com.rs.Learnin_Management_System.student.serviceimpl;
+
+
+import com.rs.Learnin_Management_System.admin.entity.Course;
+import com.rs.Learnin_Management_System.admin.repository.CourseRepository;
+import com.rs.Learnin_Management_System.entity.*;
+import com.rs.Learnin_Management_System.repository.*;
+import com.rs.Learnin_Management_System.student.dto.CouponValidationDTO;
+import com.rs.Learnin_Management_System.student.dto.CouponValidationResponseDTO;
+import com.rs.Learnin_Management_System.student.dto.EnrollmentProgressDTO;
+import com.rs.Learnin_Management_System.student.dto.EnrollmentRequestDTO;
+import com.rs.Learnin_Management_System.student.dto.EnrollmentResponseDTO;
+import com.rs.Learnin_Management_System.student.dto.EnrollmentStatsDTO;
+import com.rs.Learnin_Management_System.student.dto.PopularCourseDTO;
+import com.rs.Learnin_Management_System.student.dto.StudentPerformanceDTO;
+import com.rs.Learnin_Management_System.student.entity.StudentEnrollment;
+import com.rs.Learnin_Management_System.student.repository.StudentEnrollmentRepository;
+import com.rs.Learnin_Management_System.student.service.StudentCouponService;
+import com.rs.Learnin_Management_System.student.service.StudentEnrollmentService;
+import com.rs.Learnin_Management_System.exceptions.ResourceNotFoundException;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+@Transactional
+public class StudentEnrollmentServiceImpl implements StudentEnrollmentService {
+    
+    private final StudentEnrollmentRepository enrollmentRepository;
+    private final UserRepository userRepository;
+    private final CourseRepository courseRepository;
+    private final StudentCouponService couponService;
+    
+    @Override
+    public EnrollmentResponseDTO enrollStudent(Long studentId, EnrollmentRequestDTO enrollmentRequest) {
+        log.info("Processing enrollment for student: {} in course: {}", studentId, enrollmentRequest.getCourseId());
+        
+        // Validate student
+        User student = userRepository.findById(studentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + studentId));
+        
+        // Validate course
+        Course course = courseRepository.findById(enrollmentRequest.getCourseId())
+            .orElseThrow(() -> new ResourceNotFoundException("Course not found with id: " + enrollmentRequest.getCourseId()));
+        
+        // Check if student is already enrolled
+        if (enrollmentRepository.findByStudentAndCourse(student, course).isPresent()) {
+            throw new ResourceNotFoundException("Student is already enrolled in this course");
+        }
+        
+        // Create enrollment
+        StudentEnrollment enrollment = new StudentEnrollment();
+        enrollment.setStudent(student);
+        enrollment.setCourse(course);
+        enrollment.setPaymentMethod(enrollmentRequest.getPaymentMethod());
+        //enrollment.setOriginalPrice(enrollmentRequest.getOriginalPrice());
+        enrollment.setFinalAmount(enrollmentRequest.getAmount());
+        enrollment.setPaymentStatus(StudentEnrollment.PaymentStatus.PENDING);
+        enrollment.setTransactionId(generateTransactionId());
+        
+        // Apply coupon if provided
+        if (enrollmentRequest.getCouponCode() != null && !enrollmentRequest.getCouponCode().trim().isEmpty()) {
+            CouponValidationDTO couponValidation = new CouponValidationDTO(
+                enrollmentRequest.getCouponCode(),
+                course.getId(),
+                enrollmentRequest.getAmount()
+            );
+            
+            CouponValidationResponseDTO couponResult = validateCoupon(couponValidation);
+            if (couponResult.getIsValid()) {
+                enrollment.setCouponCode(enrollmentRequest.getCouponCode());
+                enrollment.setDiscountAmount(couponResult.getDiscountAmount());
+                enrollment.setFinalAmount(couponResult.getFinalAmount());
+            } else {
+                log.warn("Invalid coupon code provided: {}", enrollmentRequest.getCouponCode());
+                // You might want to throw an exception or just ignore the invalid coupon
+            }
+        }
+        
+        // Save enrollment
+        enrollment = enrollmentRepository.save(enrollment);
+        
+        // Process payment (simulate payment processing)
+        processPaymentSimulation(enrollment, enrollmentRequest);
+        
+        log.info("Enrollment created successfully with id: {}", enrollment.getId());
+        return convertToResponseDTO(enrollment);
+    }
+    
+    public CouponValidationResponseDTO validateCoupon(CouponValidationDTO couponValidation) {
+        String couponCode = couponValidation.getCouponCode().toUpperCase();
+        BigDecimal originalAmount = couponValidation.getOriginalAmount();
+        Long courseId = couponValidation.getCourseId();
+
+        CouponValidationResponseDTO response = new CouponValidationResponseDTO();
+        response.setIsValid(false);
+        response.setFinalAmount(originalAmount);
+        response.setDiscountAmount(BigDecimal.ZERO);
+        response.setMessage("Invalid coupon code.");
+
+        // Find the coupon by its code and active status
+        Optional<Coupon> optionalCoupon = couponRepository.findByCodeAndIsActiveTrue(couponCode);
+
+        if (optionalCoupon.isPresent()) {
+            Coupon coupon = optionalCoupon.get();
+
+            // 1. Check if the coupon is expired
+            if (coupon.isExpired()) {
+                response.setMessage("Coupon is expired.");
+                return response;
+            }
+
+            // 2. Check if the usage limit has been reached
+            if (coupon.isUsageLimitReached()) {
+                response.setMessage("Coupon usage limit reached.");
+                return response;
+            }
+
+            // 3. Check if the minimum amount is met
+            if (!coupon.isValidForAmount(originalAmount)) {
+                response.setMessage("Minimum purchase amount not met.");
+                return response;
+            }
+
+            // 4. Check if the coupon is applicable to the course
+            if (coupon.getApplicableCourses() != null && !coupon.getApplicableCourses().contains(courseId.toString())) {
+                response.setMessage("Coupon is not applicable to this course.");
+                return response;
+            }
+            
+            // 5. Check if the coupon is user-specific and has already been used by the user.
+            // This would require the couponValidation DTO to include the userId.
+            // For this example, we'll assume a new DTO: `CouponValidationDTO(String couponCode, Long courseId, BigDecimal originalAmount, Long userId)`
+            // if (coupon.getUserSpecific() != null && coupon.getUserSpecific().contains(userId.toString())) {
+            //     if (couponUsageRepository.existsByUserIdAndCouponId(userId, coupon.getId())) {
+            //         response.setMessage("Coupon has already been used by this user.");
+            //         return response;
+            //     }
+            // }
+            
+            // If all checks pass, apply the discount
+            response.setIsValid(true);
+            response.setMessage("Coupon applied successfully!");
+            response.setCouponType(coupon.getDiscountType().name());
+            response.setDiscountValue(coupon.getDiscountValue());
+            
+            BigDecimal discountAmount;
+            if (coupon.getDiscountType() == Coupon.DiscountType.PERCENTAGE) {
+                discountAmount = originalAmount.multiply(coupon.getDiscountValue().divide(BigDecimal.valueOf(100)));
+            } else {
+                // Discount type is FIXED_AMOUNT
+                discountAmount = coupon.getDiscountValue();
+            }
+
+            // Check for maximum discount limit
+            if (coupon.getMaximumDiscount() != null && discountAmount.compareTo(coupon.getMaximumDiscount()) > 0) {
+                discountAmount = coupon.getMaximumDiscount();
+            }
+
+            response.setDiscountAmount(discountAmount);
+            response.setFinalAmount(originalAmount.subtract(discountAmount).max(BigDecimal.ZERO));
+
+        } else {
+            response.setMessage("Coupon not found or is inactive.");
+        }
+        return response;
+    }
+    @Override
+    public EnrollmentResponseDTO updateProgress(Long enrollmentId, EnrollmentProgressDTO progressUpdate) {
+    	StudentEnrollment enrollment = enrollmentRepository.findById(enrollmentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Enrollment not found with id: " + enrollmentId));
+        
+        enrollment.setProgress(progressUpdate.getProgress());
+        
+        if (progressUpdate.getIsCompleted() != null && progressUpdate.getIsCompleted()) {
+            enrollment.setIsCompleted(true);
+            enrollment.setCompletedAt(LocalDateTime.now());
+        }
+        
+        enrollment = enrollmentRepository.save(enrollment);
+        return convertToResponseDTO(enrollment);
+    }
+    
+    @Override
+    public EnrollmentResponseDTO completeEnrollment(Long enrollmentId) {
+    	StudentEnrollment enrollment = enrollmentRepository.findById(enrollmentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Enrollment not found with id: " + enrollmentId));
+        
+        enrollment.setIsCompleted(true);
+        enrollment.setProgress(100);
+        enrollment.setCompletedAt(LocalDateTime.now());
+        
+        enrollment = enrollmentRepository.save(enrollment);
+        return convertToResponseDTO(enrollment);
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public EnrollmentResponseDTO getEnrollmentById(Long enrollmentId) {
+    	StudentEnrollment enrollment = enrollmentRepository.findById(enrollmentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Enrollment not found with id: " + enrollmentId));
+        
+        return convertToResponseDTO(enrollment);
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<EnrollmentResponseDTO> getStudentEnrollments(Long studentId) {
+        User student = userRepository.findById(studentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + studentId));
+        
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByStudentOrderByEnrolledAtDesc(student);
+        return enrollments.stream()
+            .map(this::convertToResponseDTO)
+            .collect(Collectors.toList());
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<EnrollmentResponseDTO> getCourseEnrollments(Long courseId) {
+        Course course = courseRepository.findById(courseId)
+            .orElseThrow(() -> new ResourceNotFoundException("Course not found with id: " + courseId));
+        
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByCourseOrderByEnrolledAtDesc(course);
+        return enrollments.stream()
+            .map(this::convertToResponseDTO)
+            .collect(Collectors.toList());
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public Page<EnrollmentResponseDTO> getStudentEnrollmentsWithPagination(Long studentId, Pageable pageable) {
+        Page<StudentEnrollment> enrollments = enrollmentRepository.findByStudentIdWithPagination(studentId, pageable);
+        return enrollments.map(this::convertToResponseDTO);
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<EnrollmentResponseDTO> getCompletedEnrollments(Long studentId) {
+        User student = userRepository.findById(studentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + studentId));
+        
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByStudentAndIsCompletedTrueOrderByCompletedAtDesc(student);
+        return enrollments.stream()
+            .map(this::convertToResponseDTO)
+            .collect(Collectors.toList());
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<EnrollmentResponseDTO> getActiveEnrollments(Long studentId) {
+        User student = userRepository.findById(studentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + studentId));
+        
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByStudentAndIsCompletedFalseOrderByEnrolledAtDesc(student);
+        return enrollments.stream()
+            .map(this::convertToResponseDTO)
+            .collect(Collectors.toList());
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public Boolean isStudentEnrolled(Long studentId, Long courseId) {
+        User student = userRepository.findById(studentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + studentId));
+        
+        Course course = courseRepository.findById(courseId)
+            .orElseThrow(() -> new ResourceNotFoundException("Course not found with id: " + courseId));
+        
+        return enrollmentRepository.findByStudentAndCourse(student, course).isPresent();
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public Boolean hasStudentAccessToCourse(Long studentId, Long courseId) {
+        return enrollmentRepository.hasStudentAccessToCourse(studentId, courseId);
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public Long getCourseEnrollmentCount(Long courseId) {
+        Course course = courseRepository.findById(courseId)
+            .orElseThrow(() -> new ResourceNotFoundException("Course not found with id: " + courseId));
+        
+        return enrollmentRepository.countByCourse(course);
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public Long getCourseCompletionCount(Long courseId) {
+        Course course = courseRepository.findById(courseId)
+            .orElseThrow(() -> new ResourceNotFoundException("Course not found with id: " + courseId));
+        
+        return enrollmentRepository.countByCourseAndIsCompletedTrue(course);
+    }
+    
+    @Override
+    public EnrollmentResponseDTO processPayment(Long enrollmentId, String transactionId) {
+    	StudentEnrollment enrollment = enrollmentRepository.findById(enrollmentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Enrollment not found with id: " + enrollmentId));
+        
+        enrollment.setPaymentStatus(StudentEnrollment.PaymentStatus.COMPLETED);
+        enrollment.setTransactionId(transactionId);
+        
+        enrollment = enrollmentRepository.save(enrollment);
+        log.info("Payment processed successfully for enrollment: {}", enrollmentId);
+        
+        return convertToResponseDTO(enrollment);
+    }
+    
+    @Override
+    public EnrollmentResponseDTO cancelEnrollment(Long enrollmentId, String reason) {
+    	StudentEnrollment enrollment = enrollmentRepository.findById(enrollmentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Enrollment not found with id: " + enrollmentId));
+        
+        if (enrollment.getPaymentStatus() == StudentEnrollment.PaymentStatus.COMPLETED) {
+            enrollment.setPaymentStatus(StudentEnrollment.PaymentStatus.REFUNDED);
+        } else {
+            enrollment.setPaymentStatus(StudentEnrollment.PaymentStatus.FAILED);
+        }
+        
+        enrollment = enrollmentRepository.save(enrollment);
+        log.info("Enrollment cancelled: {} with reason: {}", enrollmentId, reason);
+        
+        return convertToResponseDTO(enrollment);
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<EnrollmentResponseDTO> getEnrollmentsByPaymentStatus(String paymentStatus) {
+    	StudentEnrollment.PaymentStatus status = StudentEnrollment.PaymentStatus.valueOf(paymentStatus.toUpperCase());
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByPaymentStatusOrderByEnrolledAtDesc(status);
+        
+        return enrollments.stream()
+            .map(this::convertToResponseDTO)
+            .collect(Collectors.toList());
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<EnrollmentResponseDTO> getEnrollmentsWithCoupons() {
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByCouponCodeIsNotNullOrderByEnrolledAtDesc();
+        
+        return enrollments.stream()
+            .map(this::convertToResponseDTO)
+            .collect(Collectors.toList());
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal calculateTotalRevenue() {
+        return enrollmentRepository.calculateTotalRevenue().orElse(BigDecimal.ZERO);
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal calculateCourseRevenue(Long courseId) {
+        return enrollmentRepository.calculateCourseRevenue(courseId).orElse(BigDecimal.ZERO);
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<EnrollmentResponseDTO> getEnrollmentsByDateRange(LocalDateTime startDate, LocalDateTime endDate) {
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByEnrollmentDateRange(startDate, endDate);
+        
+        return enrollments.stream()
+            .map(this::convertToResponseDTO)
+            .collect(Collectors.toList());
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public EnrollmentStatsDTO getEnrollmentStatistics() {
+        List<StudentEnrollment> allEnrollments = enrollmentRepository.findAll();
+        
+        long totalEnrollments = allEnrollments.size();
+        long completedEnrollments = allEnrollments.stream()
+            .mapToLong(e -> e.getIsCompleted() ? 1 : 0)
+            .sum();
+        long activeEnrollments = totalEnrollments - completedEnrollments;
+        
+        BigDecimal totalRevenue = calculateTotalRevenue();
+        double completionRate = totalEnrollments > 0 ? 
+            (double) completedEnrollments / totalEnrollments * 100 : 0.0;
+        
+        return new EnrollmentStatsDTO(
+            totalEnrollments,
+            completedEnrollments,
+            activeEnrollments,
+            totalRevenue,
+            completionRate
+        );
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<PopularCourseDTO> getMostPopularCourses(int limit) {
+        Pageable pageable = PageRequest.of(0, limit);
+        List<Object[]> results = enrollmentRepository.findMostPopularCourses(pageable);
+        
+        return results.stream()
+            .map(row -> {
+                Course course = (Course) row[0];
+                Long enrollmentCount = (Long) row[1];
+                return new PopularCourseDTO(course.getId(), course.getTitle(), enrollmentCount);
+            })
+            .collect(Collectors.toList());
+    }
+    
+    @Override
+    @Transactional(readOnly = true)
+    public List<StudentPerformanceDTO> getTopPerformingStudents(int limit) {
+        Pageable pageable = PageRequest.of(0, limit);
+        List<Object[]> results = enrollmentRepository.findTopPerformingStudents(pageable);
+        
+        return results.stream()
+            .map(row -> {
+                User student = (User) row[0];
+                Long totalEnrollments = (Long) row[1];
+                Long completedEnrollments = (Long) row[2];
+                Double completionRate = completedEnrollments.doubleValue() / totalEnrollments.doubleValue() * 100;
+                
+                return new StudentPerformanceDTO(
+                    student.getId(),
+                    student.getFullname(),
+                    totalEnrollments,
+                    completedEnrollments,
+                    completionRate
+                );
+            })
+            .collect(Collectors.toList());
+    }
+    
+    // Private helper methods
+    
+    private void processPaymentSimulation(StudentEnrollment enrollment, EnrollmentRequestDTO request) {
+        // Simulate payment processing
+        // In a real application, this would integrate with payment gateways like Razorpay, Stripe, etc.
+        
+        try {
+            // Simulate payment processing delay
+            Thread.sleep(1000);
+            
+            // For demo purposes, assume payment is successful
+            enrollment.setPaymentStatus(StudentEnrollment.PaymentStatus.COMPLETED);
+            enrollmentRepository.save(enrollment);
+            
+            log.info("Payment simulation completed for enrollment: {}", enrollment.getId());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            enrollment.setPaymentStatus(StudentEnrollment.PaymentStatus.FAILED);
+            enrollmentRepository.save(enrollment);
+            throw new RuntimeException("Payment processing failed", e);
+        }
+    }
+    
+    private String generateTransactionId() {
+        return "TXN_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+    }
+    
+    private EnrollmentResponseDTO convertToResponseDTO(StudentEnrollment enrollment) {
+        EnrollmentResponseDTO responseDTO = new EnrollmentResponseDTO();
+        
+        responseDTO.setId(enrollment.getId());
+        responseDTO.setStudentId(enrollment.getStudent().getId());
+        responseDTO.setStudentName(enrollment.getStudent().getFullname());
+        responseDTO.setCourseId(enrollment.getCourse().getId());
+        responseDTO.setCourseTitle(enrollment.getCourse().getTitle());
+        responseDTO.setPaymentMethod(enrollment.getPaymentMethod());
+        responseDTO.setIsCompleted(enrollment.getIsCompleted());
+        responseDTO.setCouponCode(enrollment.getCouponCode());
+        //responseDTO.setOriginalPrice(enrollment.getOriginalPrice());
+        responseDTO.setDiscountAmount(enrollment.getDiscountAmount());
+        responseDTO.setFinalAmount(enrollment.getFinalAmount());
+        responseDTO.setPaymentStatus(enrollment.getPaymentStatus());
+        responseDTO.setTransactionId(enrollment.getTransactionId());
+        responseDTO.setProgress(enrollment.getProgress());
+        responseDTO.setEnrolledAt(enrollment.getEnrolledAt());
+        responseDTO.setCompletedAt(enrollment.getCompletedAt());
+        
+        return responseDTO;
+    }
+}

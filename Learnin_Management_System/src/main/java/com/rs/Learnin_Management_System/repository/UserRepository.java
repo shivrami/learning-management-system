@@ -1,0 +1,19 @@
+package com.rs.Learnin_Management_System.repository;
+
+import com.rs.Learnin_Management_System.admin.entity.Course;
+import com.rs.Learnin_Management_System.entity.Role;
+import com.rs.Learnin_Management_System.entity.User;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface UserRepository extends JpaRepository<User, Long> {
+    Optional<User> findByEmail(String email);
+    boolean existsByEmail(String email);
+    Optional<User> findByEmailAndRole(String email, Role role);
+    Optional<User> findByIdAndRole(Long id, Role role);
+    Optional<User> findById(Long id);
+    List<User> findByRole(Role role);
+	
+}

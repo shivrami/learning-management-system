@@ -1,0 +1,638 @@
+package com.rs.Learnin_Management_System.student.controller;
+
+import com.rs.Learnin_Management_System.exceptions.ResourceNotFoundException;
+import com.rs.Learnin_Management_System.student.dto.*;
+import com.rs.Learnin_Management_System.student.learning.dto.StudentDashboardDto;
+import com.rs.Learnin_Management_System.student.service.StudentLearningService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/student/learning")
+@RequiredArgsConstructor
+@Slf4j
+@Tag(name = "Student Learning", description = "Complete student learning experience endpoints")
+public class StudentLearningController {
+
+    private final StudentLearningService studentLearningService;
+
+    @GetMapping("/dashboard/{studentId}")
+    @Operation(summary = "Get student dashboard", description = "Get complete dashboard with enrolled courses and progress overview")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Successfully retrieved dashboard data"),
+        @ApiResponse(responseCode = "404", description = "Student not found"),
+        @ApiResponse(responseCode = "400", description = "Bad request")
+    })
+    public ResponseEntity<StudentDashboardDto> getStudentDashboard(
+            @Parameter(description = "Student ID") @PathVariable Long studentId) {
+        try {
+            StudentDashboardDto dashboard = studentLearningService.getStudentDashboard(studentId);
+            return ResponseEntity.ok(dashboard);
+        } catch (ResourceNotFoundException e) {
+            log.warn("Student not found: {}", studentId);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        } catch (Exception e) {
+            log.error("Error retrieving dashboard for student {}: {}", studentId, e.getMessage());
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    @GetMapping("/enrolled-courses/{studentId}")
+    @Operation(summary = "Get enrolled courses", description = "Get all courses enrolled by a student with progress")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Successfully retrieved enrolled courses"),
+        @ApiResponse(responseCode = "400", description = "Bad request")
+    })
+    public ResponseEntity<List<EnrolledCourseDto>> getEnrolledCourses(
+            @Parameter(description = "Student ID") @PathVariable Long studentId) {
+        try {
+            List<EnrolledCourseDto> enrolledCourses = studentLearningService.getEnrolledCourses(studentId);
+            return ResponseEntity.ok(enrolledCourses);
+        } catch (Exception e) {
+            log.error("Error retrieving enrolled courses for student {}: {}", studentId, e.getMessage());
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    @GetMapping("/course/{studentId}/{courseId}")
+    @Operation(summary = "Get complete course details", description = "Get detailed course information with modules, content, and progress for enrolled student")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Successfully retrieved course details"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden - student not enrolled"),
+        @ApiResponse(responseCode = "404", description = "Course not found"),
+        @ApiResponse(responseCode = "400", description = "Bad request")
+    })
+    public ResponseEntity<StudentCourseDetailDto> getCourseDetails(
+            @Parameter(description = "Student ID") @PathVariable Long studentId, 
+            @Parameter(description = "Course ID") @PathVariable Long courseId) {
+        try {
+            // Verify enrollment first
+            if (!studentLearningService.isStudentEnrolled(studentId, courseId)) {
+                log.warn("Access forbidden - student not enrolled: studentId={}, courseId={}", studentId, courseId);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            StudentCourseDetailDto courseDetails = studentLearningService.getCompleteCourseDetails(studentId, courseId);
+            return ResponseEntity.ok(courseDetails);
+        } catch (ResourceNotFoundException e) {
+            log.warn("Course not found: studentId={}, courseId={}", studentId, courseId);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        } catch (Exception e) {
+            log.error("Error retrieving course details: studentId={}, courseId={}", studentId, courseId, e);
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    @GetMapping("/module/{studentId}/{courseId}/{moduleId}")
+    @Operation(summary = "Get module with all content", description = "Get complete module information with all accessible content")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Successfully retrieved module content"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden - student not enrolled or module not accessible"),
+        @ApiResponse(responseCode = "404", description = "Module not found"),
+        @ApiResponse(responseCode = "400", description = "Bad request")
+    })
+    public ResponseEntity<CourseModuleDTO> getModuleWithContent(
+            @Parameter(description = "Student ID") @PathVariable Long studentId,
+            @Parameter(description = "Course ID") @PathVariable Long courseId,
+            @Parameter(description = "Module ID") @PathVariable Long moduleId) {
+        try {
+            // Verify student access
+            if (!studentLearningService.hasModuleAccess(studentId, courseId, moduleId)) {
+                log.warn("Access forbidden for module: studentId={}, courseId={}, moduleId={}", 
+                        studentId, courseId, moduleId);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            CourseModuleDTO moduleContent = studentLearningService.getModuleWithAllContent(studentId, courseId, moduleId);
+            return ResponseEntity.ok(moduleContent);
+        } catch (ResourceNotFoundException e) {
+            log.warn("Module not found: studentId={}, courseId={}, moduleId={}", studentId, courseId, moduleId);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        } catch (Exception e) {
+            log.error("Error retrieving module content: studentId={}, courseId={}, moduleId={}", 
+                    studentId, courseId, moduleId, e);
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    @GetMapping("/content/{studentId}/{courseId}/{contentId}")
+    @Operation(summary = "Get content details", description = "Get detailed content information for learning")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Successfully retrieved content details"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden - content not accessible"),
+        @ApiResponse(responseCode = "404", description = "Content not found"),
+        @ApiResponse(responseCode = "400", description = "Bad request")
+    })
+    public ResponseEntity<CourseContentDTO> getContentForLearning(
+            @Parameter(description = "Student ID") @PathVariable Long studentId,
+            @Parameter(description = "Course ID") @PathVariable Long courseId,
+            @Parameter(description = "Content ID") @PathVariable Long contentId) {
+        try {
+            // Verify content access
+            if (!studentLearningService.hasContentAccess(studentId, courseId, contentId)) {
+                log.warn("Access forbidden for content: studentId={}, courseId={}, contentId={}", 
+                        studentId, courseId, contentId);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            CourseContentDTO contentDetails = studentLearningService.getContentForLearning(studentId, courseId, contentId);
+            return ResponseEntity.ok(contentDetails);
+        } catch (ResourceNotFoundException e) {
+            log.warn("Content not found: studentId={}, courseId={}, contentId={}", studentId, courseId, contentId);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        } catch (Exception e) {
+            log.error("Error retrieving content: studentId={}, courseId={}, contentId={}", 
+                    studentId, courseId, contentId, e);
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    @PostMapping("/progress/mark-completed/{studentId}/{courseId}/{contentId}")
+    @Operation(summary = "Mark content as completed", description = "Mark specific content as completed and update progress")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Content marked as completed successfully"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden - content not accessible"),
+        @ApiResponse(responseCode = "400", description = "Error marking content as completed")
+    })
+    public ResponseEntity<Map<String, Object>> markContentCompleted(
+            @Parameter(description = "Student ID") @PathVariable Long studentId,
+            @Parameter(description = "Course ID") @PathVariable Long courseId,
+            @Parameter(description = "Content ID") @PathVariable Long contentId) {
+        try {
+            // Verify content access
+            if (!studentLearningService.hasContentAccess(studentId, courseId, contentId)) {
+                log.warn("Access forbidden for marking completion: studentId={}, courseId={}, contentId={}", 
+                        studentId, courseId, contentId);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            Map<String, Object> result = studentLearningService.markContentAsCompletedWithProgress(studentId, courseId, contentId);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            log.error("Error marking content as completed: studentId={}, courseId={}, contentId={}", 
+                    studentId, courseId, contentId, e);
+            return ResponseEntity.badRequest().body(Map.of("error", "Error marking content as completed"));
+        }
+    }
+
+    @GetMapping("/progress/{studentId}/{courseId}")
+    @Operation(summary = "Get detailed course progress", description = "Get complete progress information for a course")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Successfully retrieved progress"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden - student not enrolled"),
+        @ApiResponse(responseCode = "400", description = "Bad request")
+    })
+    public ResponseEntity<CourseProgressDto> getDetailedCourseProgress(
+            @Parameter(description = "Student ID") @PathVariable Long studentId,
+            @Parameter(description = "Course ID") @PathVariable Long courseId) {
+        try {
+            if (!studentLearningService.isStudentEnrolled(studentId, courseId)) {
+                log.warn("Access forbidden for progress: studentId={}, courseId={}", studentId, courseId);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            CourseProgressDto progress = studentLearningService.getDetailedCourseProgress(studentId, courseId);
+            return ResponseEntity.ok(progress);
+        } catch (Exception e) {
+            log.error("Error retrieving course progress: studentId={}, courseId={}", studentId, courseId, e);
+            return ResponseEntity.badRequest().build();
+        }
+    }
+    
+    @GetMapping("/stream/video/{contentId}")
+    @Operation(summary = "Stream video content for learning", description = "Stream video content with range support for enrolled students")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Successfully streaming video"),
+        @ApiResponse(responseCode = "206", description = "Partial content streaming"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden"),
+        @ApiResponse(responseCode = "404", description = "Video not found"),
+        @ApiResponse(responseCode = "416", description = "Range not satisfiable")
+    })
+    public ResponseEntity<StreamingResponseBody> streamVideoContent(
+            @Parameter(description = "Content ID") @PathVariable Long contentId,
+            @Parameter(description = "Student ID") @RequestParam Long studentId,
+            @Parameter(description = "Auth Token (optional - for video element)") @RequestParam(required = false) String token,
+            @RequestHeader(value = "Range", required = false) String rangeHeader,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            HttpServletRequest request) {
+        
+        try {
+            log.debug("Video streaming request - contentId: {}, studentId: {}, hasAuthHeader: {}, hasToken: {}, range: {}", 
+                     contentId, studentId, authHeader != null, token != null, rangeHeader);
+
+            // Enhanced authentication validation
+            boolean isAuthenticated = false;
+            String validationToken = null;
+            
+            // Priority order: Authorization header -> token parameter
+            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                validationToken = authHeader.substring(7);
+                log.debug("Using Authorization header for authentication");
+            } else if (token != null && !token.trim().isEmpty()) {
+                validationToken = token;
+                log.debug("Using token parameter for authentication");
+            } else {
+                log.warn("No authentication token provided: studentId={}, contentId={}", studentId, contentId);
+                return createCorsErrorResponse(HttpStatus.UNAUTHORIZED);
+            }
+            
+            // Validate the token
+            if (validationToken != null) {
+                isAuthenticated = validateToken(validationToken, studentId);
+                log.debug("Token validation result: {} for studentId: {}", isAuthenticated, studentId);
+            }
+            
+            if (!isAuthenticated) {
+                log.warn("Authentication failed for video streaming: studentId={}, contentId={}", studentId, contentId);
+                return createCorsErrorResponse(HttpStatus.UNAUTHORIZED);
+            }
+
+            // Verify student has access to this video content
+            if (!studentLearningService.hasVideoAccess(studentId, contentId)) {
+                log.warn("Video access forbidden: studentId={}, contentId={}", studentId, contentId);
+                return createCorsErrorResponse(HttpStatus.FORBIDDEN);
+            }
+
+            // Get video resource
+            Resource videoResource = studentLearningService.getVideoResource(contentId);
+            if (!videoResource.exists()) {
+                log.warn("Video not found: contentId={}", contentId);
+                return createCorsErrorResponse(HttpStatus.NOT_FOUND);
+            }
+
+            long contentLength = videoResource.contentLength();
+            String contentType = determineVideoContentType(videoResource.getFilename());
+
+            // Handle range requests for progressive video streaming
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                return handleVideoRangeRequest(videoResource, rangeHeader, contentLength, contentType);
+            }
+
+            // Full video streaming
+            StreamingResponseBody stream = outputStream -> {
+                try (InputStream inputStream = videoResource.getInputStream()) {
+                    byte[] buffer = new byte[16384]; // 16KB buffer for video
+                    int bytesRead;
+                    while ((bytesRead = inputStream.read(buffer)) != -1) {
+                        outputStream.write(buffer, 0, bytesRead);
+                        outputStream.flush();
+                    }
+                }
+            };
+
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .contentLength(contentLength)
+                    .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                    .header(HttpHeaders.CACHE_CONTROL, "public, max-age=3600")
+                    // Enhanced CORS headers
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, "Range, Accept, Content-Type, Authorization")
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET, OPTIONS")
+                    .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Range, Accept-Ranges, Content-Length")
+                    .body(stream);
+
+        } catch (IOException e) {
+            log.error("Error streaming video: contentId={}", contentId, e);
+            return createCorsErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR);
+        } catch (Exception e) {
+            log.error("Unexpected error streaming video: contentId={}", contentId, e);
+            return createCorsErrorResponse(HttpStatus.BAD_REQUEST);
+        }
+    }
+    
+    
+    @RequestMapping(value = "/stream/video/{contentId}", method = RequestMethod.OPTIONS)
+    public ResponseEntity<?> handleVideoStreamOptions(@PathVariable Long contentId) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, "Range, Accept, Content-Type, Authorization")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET, OPTIONS")
+                .header(HttpHeaders.ACCESS_CONTROL_MAX_AGE, "3600")
+                .build();
+    }
+    
+    
+    @RequestMapping(value = "/preview/file/{contentId}", method = RequestMethod.OPTIONS)
+    public ResponseEntity<?> handleFilePreviewOptions(@PathVariable Long contentId) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, "Range, Accept, Content-Type, Authorization")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET, OPTIONS")
+                .header(HttpHeaders.ACCESS_CONTROL_MAX_AGE, "3600")
+                .build();
+    }
+    
+    
+    private ResponseEntity<StreamingResponseBody> createCorsErrorResponse(HttpStatus status) {
+        return ResponseEntity.status(status)
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, "Range, Accept, Content-Type, Authorization")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET, OPTIONS")
+                .build();
+    }
+
+
+
+
+    @GetMapping("/download/file/{contentId}")
+    @Operation(summary = "Download learning material", description = "Download PDF, documents, and other learning materials")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "File downloaded successfully"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden"),
+        @ApiResponse(responseCode = "404", description = "File not found")
+    })
+    public ResponseEntity<Resource> downloadLearningMaterial(
+            @Parameter(description = "Content ID") @PathVariable Long contentId,
+            @Parameter(description = "Student ID") @RequestParam Long studentId) {
+        
+        try {
+            // Verify student has access to this file
+            if (!studentLearningService.hasFileAccess(studentId, contentId)) {
+                log.warn("File access forbidden: studentId={}, contentId={}", studentId, contentId);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            // Get file resource and details
+            Resource fileResource = studentLearningService.getFileResource(contentId);
+            CourseContentDTO contentDetails = studentLearningService.getContentById(contentId);
+            
+            if (!fileResource.exists()) {
+                log.warn("File not found: contentId={}", contentId);
+                return ResponseEntity.notFound().build();
+            }
+
+            String contentType = determineFileContentType(fileResource.getFilename());
+            String filename = generateDownloadFilename(contentDetails.getTitle(), fileResource.getFilename());
+
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                    .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400") // 24 hours
+                    .body(fileResource);
+
+        } catch (Exception e) {
+            log.error("Error downloading file: contentId={}", contentId, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @GetMapping("/preview/file/{contentId}")
+    @Operation(summary = "Preview learning material", description = "Preview PDF and document files inline for enrolled students")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "File preview loaded successfully"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden"),
+        @ApiResponse(responseCode = "404", description = "File not found")
+    })
+    public ResponseEntity<Resource> previewLearningMaterial(
+            @Parameter(description = "Content ID") @PathVariable Long contentId,
+            @Parameter(description = "Student ID") @RequestParam Long studentId) {
+        
+        try {
+            // Verify student has access to preview this file
+            if (!studentLearningService.hasFileAccess(studentId, contentId)) {
+                log.warn("File preview access forbidden: studentId={}, contentId={}", studentId, contentId);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            Resource fileResource = studentLearningService.getFileResource(contentId);
+            if (!fileResource.exists()) {
+                log.warn("File not found for preview: contentId={}", contentId);
+                return ResponseEntity.notFound().build();
+            }
+
+            String contentType = determineFileContentType(fileResource.getFilename());
+            
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                    .header(HttpHeaders.CACHE_CONTROL, "public, max-age=3600")
+                    .body(fileResource);
+
+        } catch (Exception e) {
+            log.error("Error previewing file: contentId={}", contentId, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @PostMapping("/track/time/{studentId}/{contentId}")
+    @Operation(summary = "Track learning time", description = "Track time spent on content for analytics")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Time tracked successfully"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden"),
+        @ApiResponse(responseCode = "400", description = "Bad request")
+    })
+    public ResponseEntity<String> trackLearningTime(
+            @Parameter(description = "Student ID") @PathVariable Long studentId,
+            @Parameter(description = "Content ID") @PathVariable Long contentId,
+            @RequestBody Map<String, Object> timeData) {
+        
+        try {
+            if (!studentLearningService.hasContentAccess(studentId, null, contentId)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            studentLearningService.trackLearningTime(studentId, contentId, timeData);
+            return ResponseEntity.ok("Learning time tracked successfully");
+        } catch (Exception e) {
+            log.error("Error tracking learning time: studentId={}, contentId={}", studentId, contentId, e);
+            return ResponseEntity.badRequest().body("Error tracking learning time");
+        }
+    }
+
+    @GetMapping("/next-content/{studentId}/{courseId}/{currentContentId}")
+    @Operation(summary = "Get next content", description = "Get next accessible content in the learning path")
+    @ApiResponses(value = {
+        @ApiResponse(responseCode = "200", description = "Next content retrieved successfully"),
+        @ApiResponse(responseCode = "204", description = "No more content available"),
+        @ApiResponse(responseCode = "403", description = "Access forbidden")
+    })
+    public ResponseEntity<CourseContentDTO> getNextContent(
+            @Parameter(description = "Student ID") @PathVariable Long studentId,
+            @Parameter(description = "Course ID") @PathVariable Long courseId,
+            @Parameter(description = "Current Content ID") @PathVariable Long currentContentId) {
+        
+        try {
+            if (!studentLearningService.isStudentEnrolled(studentId, courseId)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+
+            CourseContentDTO nextContent = studentLearningService.getNextAccessibleContent(studentId, courseId, currentContentId);
+            if (nextContent == null) {
+                return ResponseEntity.noContent().build();
+            }
+
+            return ResponseEntity.ok(nextContent);
+        } catch (Exception e) {
+            log.error("Error getting next content: studentId={}, courseId={}, currentContentId={}", 
+                    studentId, courseId, currentContentId, e);
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    // Private helper methods
+    private ResponseEntity<StreamingResponseBody> handleVideoRangeRequest(
+            Resource resource, String rangeHeader, long contentLength, String contentType) throws IOException {
+        
+        String[] ranges = rangeHeader.substring(6).split("-");
+        long start = Long.parseLong(ranges[0]);
+        long end = ranges.length > 1 && !ranges[1].isEmpty() ? 
+                   Long.parseLong(ranges[1]) : contentLength - 1;
+
+        if (start >= contentLength || end >= contentLength || start > end) {
+            return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    .header(HttpHeaders.CONTENT_RANGE, "bytes */" + contentLength)
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                    .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Range, Accept-Ranges, Content-Length")
+                    .build();
+        }
+
+        long rangeLength = end - start + 1;
+
+        StreamingResponseBody stream = outputStream -> {
+            try (InputStream inputStream = resource.getInputStream()) {
+                inputStream.skip(start);
+                byte[] buffer = new byte[16384]; // 16KB buffer
+                long bytesToRead = rangeLength;
+                
+                while (bytesToRead > 0) {
+                    int bytesRead = inputStream.read(buffer, 0, 
+                            (int) Math.min(buffer.length, bytesToRead));
+                    if (bytesRead == -1) break;
+                    
+                    outputStream.write(buffer, 0, bytesRead);
+                    outputStream.flush();
+                    bytesToRead -= bytesRead;
+                }
+            }
+        };
+
+        return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+                .contentType(MediaType.parseMediaType(contentType))
+                .contentLength(rangeLength)
+                .header(HttpHeaders.CONTENT_RANGE, String.format("bytes %d-%d/%d", start, end, contentLength))
+                .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Range, Accept-Ranges, Content-Length")
+                .body(stream);
+    }
+
+    private String determineVideoContentType(String filename) {
+        if (filename == null) return "video/mp4";
+        
+        String extension = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase();
+        switch (extension) {
+            case "mp4": return "video/mp4";
+            case "webm": return "video/webm";
+            case "avi": return "video/x-msvideo";
+            case "mov": return "video/quicktime";
+            case "mkv": return "video/x-matroska";
+            case "flv": return "video/x-flv";
+            default: return "video/mp4";
+        }
+    }
+
+    private String determineFileContentType(String filename) {
+        if (filename == null) return MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        
+        String extension = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase();
+        switch (extension) {
+            case "pdf": return MediaType.APPLICATION_PDF_VALUE;
+            case "doc": return "application/msword";
+            case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            case "ppt": return "application/vnd.ms-powerpoint";
+            case "pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+            case "xls": return "application/vnd.ms-excel";
+            case "xlsx": return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            case "txt": return MediaType.TEXT_PLAIN_VALUE;
+            case "rtf": return "application/rtf";
+            case "jpg": case "jpeg": return MediaType.IMAGE_JPEG_VALUE;
+            case "png": return MediaType.IMAGE_PNG_VALUE;
+            case "gif": return MediaType.IMAGE_GIF_VALUE;
+            case "svg": return "image/svg+xml";
+            case "zip": return "application/zip";
+            case "rar": return "application/vnd.rar";
+            default: return MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        }
+    }
+
+    private String generateDownloadFilename(String contentTitle, String originalFilename) {
+        if (contentTitle == null || contentTitle.trim().isEmpty()) {
+            return originalFilename;
+        }
+        
+        String cleanTitle = contentTitle.replaceAll("[^a-zA-Z0-9\\s-_]", "").trim();
+        String extension = getFileExtension(originalFilename);
+        
+        return cleanTitle + extension;
+    }
+
+    private String getFileExtension(String filename) {
+        if (filename == null || !filename.contains(".")) return "";
+        return filename.substring(filename.lastIndexOf('.'));
+    }
+    
+    private boolean validateToken(String token, Long studentId) {
+        try {
+            if (token == null || token.trim().isEmpty()) {
+                log.warn("Empty token provided");
+                return false;
+            }
+            
+            // TODO: Implement your actual JWT validation logic here
+            // Example implementation:
+            /*
+            Claims claims = Jwts.parser()
+                .setSigningKey(jwtSecret)
+                .parseClaimsJws(token)
+                .getBody();
+            
+            Long tokenStudentId = Long.parseLong(claims.getSubject());
+            String role = claims.get("role", String.class);
+            
+            // Verify the token belongs to the studentId and has STUDENT role
+            boolean isValidStudent = tokenStudentId.equals(studentId) && "STUDENT".equals(role);
+            
+            if (!isValidStudent) {
+                log.warn("Token validation failed: tokenStudentId={}, expectedStudentId={}, role={}", 
+                         tokenStudentId, studentId, role);
+            }
+            
+            return isValidStudent;
+            */
+            
+            // TEMPORARY: Remove this in production and implement proper JWT validation above
+            log.debug("Token validation - TEMPORARY BYPASS - token length: {}", token.length());
+            return token.length() > 10; // Simple check for development
+            
+        } catch (Exception e) {
+            log.error("Token validation failed for studentId: {}", studentId, e);
+            return false;
+        }
+    }
+}

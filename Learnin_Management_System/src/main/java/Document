@@ -1,0 +1,31 @@
+ id: 1,
+        title: "Complete Web Development Bootcamp",
+        instructor: "John Doe",
+        modules: [
+          {
+            id: 1,
+            title: "Introduction to Web Development",
+            contents: [
+              { id: 1, title: "Course Overview", fileType: "video", isFree: true, durationMinutes: 15, completed: false },
+              { id: 2, title: "Setting up Development Environment", fileType: "video", isFree: false, durationMinutes: 25, completed: false },
+              { id: 3, title: "Course Materials PDF", fileType: "pdf", isFree: true, durationMinutes: 0, completed: false }
+            ]
+          },
+          {
+            id: 2,
+            title: "HTML Fundamentals",
+            contents: [
+              { id: 4, title: "HTML Basics", fileType: "video", isFree: false, durationMinutes: 30, completed: false },
+              { id: 5, title: "HTML Elements Deep Dive", fileType: "video", isFree: false, durationMinutes: 45, completed: false },
+              { id: 6, title: "HTML Practice Exercises", fileType: "pdf", isFree: false, durationMinutes: 0, completed: false }
+            ]
+          },
+          {
+            id: 3,
+            title: "CSS Styling",
+            contents: [
+              { id: 7, title: "CSS Introduction", fileType: "video", isFree: false, durationMinutes: 35, completed: false },
+              { id: 8, title: "Advanced CSS Techniques", fileType: "video", isFree: false, durationMinutes: 50, completed: false }
+            ]
+          }
+        ]

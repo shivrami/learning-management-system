@@ -1,0 +1,15 @@
+package com.rs.Learnin_Management_System;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
+
+@SpringBootApplication
+@EnableJpaAuditing
+public class LearninManagementSystemApplication {
+
+	public static void main(String[] args) {
+		SpringApplication.run(LearninManagementSystemApplication.class, args);
+	}
+
+}

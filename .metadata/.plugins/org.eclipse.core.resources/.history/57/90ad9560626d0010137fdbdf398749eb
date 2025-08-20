@@ -1,0 +1,10 @@
+package com.rs.Learnin_Management_System.student.service;
+
+import java.util.List;
+import com.rs.Learnin_Management_System.admin.entity.Enrollment;
+import com.rs.Learnin_Management_System.student.dto.EnrollmentRequestDTO;
+
+public interface StudentEnrollmentService {
+//	  Enrollment enrollInCourse(Long studentId, Long courseId, EnrollmentRequestDTO dto); // ✅ FIXED
+//	   List<Enrollment> getMyEnrollments(Long studentId);
+}

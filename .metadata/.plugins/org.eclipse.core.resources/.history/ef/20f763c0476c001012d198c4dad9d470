@@ -1,0 +1,57 @@
+package com.rs.Learnin_Management_System.admin.controller;
+
+import com.rs.Learnin_Management_System.admin.dto.NotificationDTO;
+import com.rs.Learnin_Management_System.admin.dto.NotificationResponseDTO;
+import com.rs.Learnin_Management_System.admin.service.NotificationService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api")
+@CrossOrigin("*")
+public class NotificationController {
+
+    @Autowired
+    private NotificationService notificationService;
+
+    // Send to specific user
+    @PostMapping("/admin/notifications")
+    public String sendToUser(@RequestBody NotificationDTO dto) {
+        notificationService.sendNotificationToUser(dto);
+        return "Notification sent to user.";
+    }
+
+    // Send to role
+    @PostMapping("/notifications/send")
+    public String sendToRole(@RequestParam Long senderId,
+                             @RequestParam String receiverRole,
+                             @RequestParam String message) {
+        NotificationDTO dto = new NotificationDTO();
+        dto.setSenderId(senderId);
+        dto.setReceiverRole(receiverRole);
+        dto.setMessage(message);
+        notificationService.sendNotificationToRole(dto);
+        return "Notification sent to role.";
+    }
+
+    // Get notifications by sender
+    @GetMapping("/sender/{senderId}")
+    public List<NotificationDTO> getNotificationsBySenderId(@PathVariable Long senderId) {
+        return notificationService.getNotificationsBySenderId(senderId);
+    }
+
+    // Get notifications for user
+    @GetMapping("/notifications/user/{userId}")
+    public List<NotificationResponseDTO> getUserNotifications(@PathVariable Long userId) {
+        return notificationService.getNotificationsForUser(userId);
+    }
+
+    // Mark notification as read
+    @PutMapping("/notifications/mark-read/{notificationId}")
+    public String markAsRead(@PathVariable Long notificationId) {
+        notificationService.markNotificationAsRead(notificationId);
+        return "Marked as read.";
+    }
+}

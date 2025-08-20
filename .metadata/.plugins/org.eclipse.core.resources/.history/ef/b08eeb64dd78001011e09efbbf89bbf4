@@ -1,0 +1,54 @@
+package com.rs.Learnin_Management_System.seeder;
+
+import com.rs.Learnin_Management_System.admin.entity.Course;
+import com.rs.Learnin_Management_System.admin.entity.CourseModule;
+import com.rs.Learnin_Management_System.admin.repository.CourseModuleRepository;
+import com.rs.Learnin_Management_System.admin.repository.CourseRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.stereotype.Component;
+
+import java.util.Optional;
+import java.util.Random;
+
+@Component
+@RequiredArgsConstructor
+public class CourseModuleSeeder implements CommandLineRunner {
+
+    private final CourseModuleRepository courseModuleRepository;
+    private final CourseRepository courseRepository;
+
+    @Override
+    public void run(String... args) throws Exception {
+        // Link modules to an existing course with ID = 1
+        Optional<Course> courseOptional = courseRepository.findById(1L);
+        if (courseOptional.isEmpty()) {
+            System.out.println("⚠ No course found with ID 1. Please create a course first.");
+            return;
+        }
+        Course course = courseOptional.get();
+
+        if (courseModuleRepository.count() > 0) {
+            System.out.println("✅ Course modules already seeded.");
+            return;
+        }
+
+        Random random = new Random();
+
+        for (int i = 1; i <= 50; i++) {
+            CourseModule module = new CourseModule();
+            module.setTitle("Module " + i);
+            module.setContentCount(random.nextInt(10) + 1); // 1-10 contents
+            module.setTotalLength((random.nextInt(10) + 1) + "h " + (random.nextInt(60) + 1) + "m");
+            module.setIsFree(random.nextBoolean());
+            module.setDetails("Details for Module " + i);
+            module.setSerialNumber(i);
+            module.setSequence(i);
+            module.setCourse(course);
+
+            courseModuleRepository.save(module);
+        }
+
+        System.out.println("🎯 50 course modules seeded successfully!");
+    }
+}

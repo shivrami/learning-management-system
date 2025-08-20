@@ -1,0 +1,141 @@
+package com.rs.Learnin_Management_System.seeder;
+
+
+import com.rs.Learnin_Management_System.admin.entity.Course;
+import com.rs.Learnin_Management_System.admin.entity.SubCategory;
+import com.rs.Learnin_Management_System.admin.repository.CourseRepository;
+import com.rs.Learnin_Management_System.admin.repository.SubCategoryRepository;
+import com.rs.Learnin_Management_System.entity.User;
+import com.rs.Learnin_Management_System.enums.CourseStatus;
+import com.rs.Learnin_Management_System.repository.UserRepository;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+
+@Component
+public class CourseSeeder implements CommandLineRunner {
+
+    private final CourseRepository courseRepository;
+    private final UserRepository userRepository;
+    private final SubCategoryRepository subCategoryRepository;
+
+    public CourseSeeder(CourseRepository courseRepository,
+                        UserRepository userRepository,
+                        SubCategoryRepository subCategoryRepository) {
+        this.courseRepository = courseRepository;
+        this.userRepository = userRepository;
+        this.subCategoryRepository = subCategoryRepository;
+    }
+
+    @Override
+    public void run(String... args) {
+    	 System.out.println("===== Running CourseSeeder =====");
+
+         Optional<User> instructor = userRepository.findByEmail("instructor1@example.com");
+         Optional<SubCategory> javaBasics = subCategoryRepository.findById(1L);
+         Optional<SubCategory> pythonBasics = subCategoryRepository.findById(2L);
+
+         if (instructor.isPresent() && javaBasics.isPresent() && pythonBasics.isPresent()) {
+             List<Course> courses = List.of(
+                 new Course(null, null, null, null, true, "Learn Java basics from scratch.",
+                         new BigDecimal("50.00"), false, new BigDecimal("999.00"), new BigDecimal("499.00"),
+                         CourseStatus.PUBLISHED, "java_basics.jpg", "Java Basics",
+                         "https://example.com/java_basics.mp4", instructor.get(), javaBasics.get()),
+
+                 new Course(null, null, null, null, true, "Master OOP in Java.",
+                         new BigDecimal("40.00"), false, new BigDecimal("1299.00"), new BigDecimal("779.00"),
+                         Course.Status.PUBLISHED, "java_oop.jpg", "Java OOP Mastery",
+                         "https://example.com/java_oop.mp4", instructor.get(), javaBasics.get()),
+
+                 new Course(null, null, null, null, true, "Spring Boot complete guide.",
+                         new BigDecimal("35.00"), false, new BigDecimal("1499.00"), new BigDecimal("974.00"),
+                         Course.Status.DRAFT, "spring_boot.jpg", "Spring Boot Guide",
+                         "https://example.com/spring_boot.mp4", instructor.get(), javaBasics.get()),
+
+                 new Course(null, null, null, null, true, "Learn Python basics.",
+                         new BigDecimal("45.00"), false, new BigDecimal("899.00"), new BigDecimal("494.00"),
+                         Course.Status.PUBLISHED, "python_basics.jpg", "Python Basics",
+                         "https://example.com/python_basics.mp4", instructor.get(), pythonBasics.get()),
+
+                 new Course(null, null, null, null, true, "Python for Data Science.",
+                         new BigDecimal("30.00"), false, new BigDecimal("1199.00"), new BigDecimal("839.00"),
+                         Course.Status.PUBLISHED, "python_datasci.jpg", "Python for Data Science",
+                         "https://example.com/python_datasci.mp4", instructor.get(), pythonBasics.get()),
+
+                 new Course(null, null, null, null, true, "Advanced Python Programming.",
+                         new BigDecimal("25.00"), false, new BigDecimal("1399.00"), new BigDecimal("1049.00"),
+                         Course.Status.DRAFT, "python_advanced.jpg", "Advanced Python",
+                         "https://example.com/python_advanced.mp4", instructor.get(), pythonBasics.get()),
+
+                 new Course(null, null, null, null, true, "Java Free Course.",
+                         BigDecimal.ZERO, true, BigDecimal.ZERO, BigDecimal.ZERO,
+                         Course.Status.PUBLISHED, "java_free.jpg", "Java Free",
+                         "https://example.com/java_free.mp4", instructor.get(), javaBasics.get()),
+
+                 new Course(null, null, null, null, true, "Python Free Course.",
+                         BigDecimal.ZERO, true, BigDecimal.ZERO, BigDecimal.ZERO,
+                         Course.Status.PUBLISHED, "python_free.jpg", "Python Free",
+                         "https://example.com/python_free.mp4", instructor.get(), pythonBasics.get()),
+
+                 new Course(null, null, null, null, true, "Java Collections Framework.",
+                         new BigDecimal("20.00"), false, new BigDecimal("899.00"), new BigDecimal("719.00"),
+                         Course.Status.DRAFT, "java_collections.jpg", "Java Collections",
+                         "https://example.com/java_collections.mp4", instructor.get(), javaBasics.get()),
+
+                 new Course(null, null, null, null, true, "Python Automation.",
+                         new BigDecimal("15.00"), false, new BigDecimal("799.00"), new BigDecimal("679.00"),
+                         Course.Status.PUBLISHED, "python_automation.jpg", "Python Automation",
+                         "https://example.com/python_automation.mp4", instructor.get(), pythonBasics.get())
+             );
+
+             courses.forEach(course -> {
+                 if (courseRepository.findAll().stream().noneMatch(c -> c.getTitle().equalsIgnoreCase(course.getTitle()))) {
+                     courseRepository.save(course);
+                     System.out.println("✅ Seeded course: " + course.getTitle());
+                 } else {
+                     System.out.println("⚠️ Course already exists: " + course.getTitle());
+                 }
+             });
+    }
+
+    private void seedCourse(
+            String title,
+            String description,
+            BigDecimal price,
+            BigDecimal mrp,
+            BigDecimal discount,
+            boolean isFree,
+            String thumbnail,
+            String videoUrl,
+            CourseStatus status,
+            User instructor,
+            SubCategory subCategory
+    ) {
+        boolean exists = courseRepository.findAll()
+                .stream()
+                .anyMatch(c -> c.getTitle().equalsIgnoreCase(title));
+
+        if (!exists) {
+            Course course = new Course();
+            course.setTitle(title);
+            course.setDescription(description);
+            course.setPrice(price);
+            course.setMrp(mrp);
+            course.setDiscount(discount);
+            course.setIsFree(isFree);
+            course.setThumbnail(thumbnail);
+            course.setVideoUrl(videoUrl);
+            course.setStatus(status);
+            course.setActive(true);
+            course.setInstructor(instructor);
+            course.setSubcategory(subCategory);
+            courseRepository.save(course);
+            System.out.println("✅ Seeded course: " + title);
+        } else {
+            System.out.println("⚠️ Course already exists: " + title);
+        }
+    }
+}

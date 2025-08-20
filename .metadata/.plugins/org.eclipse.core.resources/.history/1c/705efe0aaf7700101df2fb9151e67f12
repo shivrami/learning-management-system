@@ -1,0 +1,163 @@
+package com.rs.Learnin_Management_System.config;
+
+import com.rs.Learnin_Management_System.student.service.StudentLearningService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+@RestController
+@RequestMapping("/module")
+@RequiredArgsConstructor
+@Slf4j
+public class AuthenticatedResourceController {
+
+    @Value("${app.file.upload-dir:uploads/modules/}")
+    private String uploadDir;
+    
+    private final StudentLearningService studentLearningService;
+
+    @GetMapping("/**")
+    public ResponseEntity<Resource> serveModuleFile(
+            @RequestParam(required = false) String token,
+            @RequestParam(required = false) Long studentId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            HttpServletRequest request) {
+        
+        try {
+            // Extract the file path from the request
+            String requestPath = request.getRequestURI().substring("/module/".length());
+            
+            log.debug("Module file request: path={}, studentId={}, hasToken={}, hasAuthHeader={}", 
+                     requestPath, studentId, token != null, authHeader != null);
+
+            // Validate authentication
+            String validationToken = null;
+            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                validationToken = authHeader.substring(7);
+            } else if (token != null && !token.trim().isEmpty()) {
+                validationToken = token;
+            }
+
+            if (validationToken == null || studentId == null) {
+                log.warn("Missing authentication for module file access: {}", requestPath);
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                        .build();
+            }
+
+            // Validate token (implement your JWT validation logic)
+            if (!validateToken(validationToken, studentId)) {
+                log.warn("Invalid token for module file access: studentId={}, path={}", studentId, requestPath);
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                        .build();
+            }
+
+            // Find content by file path and verify access
+            if (!hasFilePathAccess(studentId, requestPath)) {
+                log.warn("Access forbidden for module file: studentId={}, path={}", studentId, requestPath);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                        .build();
+            }
+
+            // Serve the file
+            Path filePath = Paths.get(uploadDir, requestPath);
+            
+            if (!Files.exists(filePath)) {
+                log.warn("Module file not found: {}", filePath);
+                return ResponseEntity.notFound()
+                        .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                        .build();
+            }
+
+            Resource resource = new FileSystemResource(filePath);
+            String contentType = determineContentType(requestPath);
+
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .header(HttpHeaders.CACHE_CONTROL, "public, max-age=3600")
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                    .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Length, Content-Type")
+                    .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                    .body(resource);
+
+        } catch (Exception e) {
+            log.error("Error serving module file: {}", request.getRequestURI(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                    .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                    .build();
+        }
+    }
+
+    @RequestMapping(value = "/**", method = RequestMethod.OPTIONS)
+    public ResponseEntity<?> handleOptions() {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, "Range, Accept, Content-Type, Authorization")
+                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET, OPTIONS, HEAD")
+                .header(HttpHeaders.ACCESS_CONTROL_MAX_AGE, "3600")
+                .build();
+    }
+
+    private boolean validateToken(String token, Long studentId) {
+        try {
+            // TODO: Implement your actual JWT validation logic here
+            // This should match the validation in StudentLearningController
+            
+            // TEMPORARY: Remove this in production
+            return token.length() > 10;
+            
+        } catch (Exception e) {
+            log.error("Token validation failed for studentId: {}", studentId, e);
+            return false;
+        }
+    }
+
+    private boolean hasFilePathAccess(Long studentId, String filePath) {
+        try {
+            // Find content by file path
+            // You might need to add this method to your repository
+            return studentLearningService.hasFilePathAccess(studentId, "uploads/modules/" + filePath);
+        } catch (Exception e) {
+            log.error("Error checking file path access: studentId={}, path={}", studentId, filePath, e);
+            return false;
+        }
+    }
+
+    private String determineContentType(String filename) {
+        if (filename == null) return "application/octet-stream";
+        
+        String extension = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase();
+        switch (extension) {
+            case "mp4": return "video/mp4";
+            case "webm": return "video/webm";
+            case "avi": return "video/x-msvideo";
+            case "mov": return "video/quicktime";
+            case "mkv": return "video/x-matroska";
+            case "pdf": return "application/pdf";
+            case "jpg": case "jpeg": return "image/jpeg";
+            case "png": return "image/png";
+            default: return "application/octet-stream";
+        }
+    }
+}

@@ -1,0 +1,12 @@
+// NotificationRequest.java (Create a DTO for cleaner request)
+package com.rs.Learnin_Management_System.admin.dto;
+
+import com.rs.Learnin_Management_System.entity.Role;
+import lombok.Data;
+
+@Data
+public class NotificationRequest {
+    private Long senderId;
+    private Role receiverRole;
+    private String message;
+}

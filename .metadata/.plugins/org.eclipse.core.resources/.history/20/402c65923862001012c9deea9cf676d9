@@ -1,0 +1,26 @@
+package com.rs.Learnin_Management_System.admin.entity;
+
+import org.hibernate.annotations.Where;
+
+import com.rs.Learnin_Management_System.baseEntity.BaseEntity;
+
+import jakarta.persistence.*;
+import lombok.Data;
+
+
+@Entity
+@Data
+@Where(clause = "deleted_date IS NULL")
+public class CourseModule extends BaseEntity{
+
+
+
+    private String title;
+    private int totalLesson;
+    private String totalLength;
+
+    @ManyToOne
+    @JoinColumn(name = "course_id")
+    private Course course;
+
+}

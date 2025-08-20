@@ -1,0 +1,50 @@
+package com.rs.Learnin_Management_System.config;
+
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import java.util.Arrays;
+
+@Configuration
+public class WebConfig implements WebMvcConfigurer {
+
+	@Override
+	public void addResourceHandlers(ResourceHandlerRegistry registry) {
+
+		registry.addResourceHandler("/images/**").addResourceLocations("file:uploads/images/");
+
+		registry.addResourceHandler("/videos/**").addResourceLocations("file:uploads/videos/");
+
+		registry.addResourceHandler("/module/**").addResourceLocations("file:uploads/modules/");
+
+	}
+
+	@Override
+	public void addCorsMappings(org.springframework.web.servlet.config.annotation.CorsRegistry registry) {
+
+		registry.addMapping("/images/**").allowedOrigins("http://localhost:3000", "http://localhost:3001")
+				.allowedMethods("GET").allowCredentials(false);
+
+		registry.addMapping("/videos/**").allowedOrigins("http://localhost:3000", "http://localhost:3001")
+				.allowedMethods("GET").allowCredentials(false);
+
+		registry.addMapping("/api/student/learning/*").allowedOrigins("http://localhost:3000", "http://localhost:3001")
+				.allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS").allowedHeaders("").allowCredentials(true);
+
+		registry.addMapping("/api/*").allowedOrigins("http://localhost:3000", "http://localhost:3001")
+				.allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS").allowedHeaders("").allowCredentials(true);
+
+		registry.addMapping("/api/*").allowedOrigins("http://localhost:3000", "http://localhost:3001") // Add your React
+																										// app URLs
+				.allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD").allowedHeaders("")
+				.allowCredentials(true).maxAge(3600);
+	}
+}

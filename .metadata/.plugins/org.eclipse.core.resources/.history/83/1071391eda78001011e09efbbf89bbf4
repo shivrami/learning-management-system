@@ -1,0 +1,42 @@
+package com.rs.Learnin_Management_System.seeder;
+
+import com.rs.Learnin_Management_System.admin.entity.Category;
+import com.rs.Learnin_Management_System.admin.repository.CategoryRepository;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.stereotype.Component;
+
+@Component
+public class CategorySeeder implements CommandLineRunner {
+
+    private final CategoryRepository categoryRepository;
+
+    public CategorySeeder(CategoryRepository categoryRepository) {
+        this.categoryRepository = categoryRepository;
+    }
+
+    @Override
+    public void run(String... args) {
+        System.out.println("===== Running CategorySeeder =====");
+
+        seedCategory("Programming", "programming.jpg");
+        seedCategory("Web Development", "webdev.jpg");
+        seedCategory("Data Science", "datascience.jpg");
+        seedCategory("Machine Learning", "machinelearning.jpg");
+        seedCategory("Mobile Development", "mobiledev.jpg");
+
+        System.out.println("===== CategorySeeder Finished =====");
+    }
+
+    private void seedCategory(String name, String image) {
+        if (categoryRepository.findByName(name).isEmpty()) {
+            Category category = new Category();
+            category.setName(name);
+            category.setImage(image);
+            category.setActive(true); // optional, prePersist already sets true
+            categoryRepository.save(category);
+            System.out.println("✅ Seeded category: " + name);
+        } else {
+            System.out.println("⚠️ Category already exists: " + name);
+        }
+    }
+}

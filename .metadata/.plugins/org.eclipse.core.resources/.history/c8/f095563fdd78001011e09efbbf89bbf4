@@ -1,0 +1,68 @@
+package com.rs.Learnin_Management_System.seeder;
+
+
+import com.rs.Learnin_Management_System.admin.entity.Course;
+import com.rs.Learnin_Management_System.admin.entity.CourseModule;
+import com.rs.Learnin_Management_System.admin.repository.CourseModuleRepository;
+import com.rs.Learnin_Management_System.admin.repository.CourseRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.stereotype.Component;
+
+import java.util.Arrays;
+
+@Component
+@RequiredArgsConstructor
+public class CourseModuleSeeder implements CommandLineRunner {
+
+    private final CourseModuleRepository courseModuleRepository;
+    private final CourseRepository courseRepository;
+
+    @Override
+    public void run(String... args) throws Exception {
+        if (courseModuleRepository.count() == 0) {
+            // Make sure courses exist before seeding modules
+            Course course1 = courseRepository.findById(1L).orElse(null);
+            Course course2 = courseRepository.findById(2L).orElse(null);
+
+            if (course1 == null || course2 == null) {
+                System.out.println("⚠ No courses found. Please seed Course table first.");
+                return;
+            }
+
+            CourseModule m1 = new CourseModule();
+            m1.setTitle("Introduction to Java");
+            m1.setContentCount(5);
+            m1.setTotalLength("01:30:00");
+            m1.setIsFree(true);
+            m1.setDetails("Covers Java basics and syntax.");
+            m1.setSerialNumber(1);
+            m1.setSequence(1);
+            m1.setCourse(course1);
+
+            CourseModule m2 = new CourseModule();
+            m2.setTitle("OOP Concepts");
+            m2.setContentCount(8);
+            m2.setTotalLength("02:15:00");
+            m2.setIsFree(false);
+            m2.setDetails("In-depth Object-Oriented Programming in Java.");
+            m2.setSerialNumber(2);
+            m2.setSequence(2);
+            m2.setCourse(course1);
+
+            CourseModule m3 = new CourseModule();
+            m3.setTitle("Spring Boot Basics");
+            m3.setContentCount(6);
+            m3.setTotalLength("01:45:00");
+            m3.setIsFree(true);
+            m3.setDetails("Learn Spring Boot fundamentals.");
+            m3.setSerialNumber(1);
+            m3.setSequence(1);
+            m3.setCourse(course2);
+
+            courseModuleRepository.saveAll(Arrays.asList(m1, m2, m3));
+
+            System.out.println("✅ Course modules seeded successfully!");
+        }
+    }
+}

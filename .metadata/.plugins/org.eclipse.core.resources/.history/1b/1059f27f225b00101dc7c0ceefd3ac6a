@@ -1,0 +1,112 @@
+package com.rs.Learnin_Management_System.student.serviceimpl;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import com.rs.Learnin_Management_System.admin.entity.Coupon;
+import com.rs.Learnin_Management_System.admin.entity.Course;
+import com.rs.Learnin_Management_System.admin.entity.Enrollment;
+import com.rs.Learnin_Management_System.admin.entity.UserCoupon;
+import com.rs.Learnin_Management_System.admin.enums.DiscountType;
+import com.rs.Learnin_Management_System.admin.repository.CouponRepository;
+import com.rs.Learnin_Management_System.admin.repository.CourseRepository;
+import com.rs.Learnin_Management_System.admin.repository.EnrollmentRepository;
+import com.rs.Learnin_Management_System.admin.repository.UserCouponRepository;
+import com.rs.Learnin_Management_System.entity.User;
+import com.rs.Learnin_Management_System.repository.UserRepository;
+import com.rs.Learnin_Management_System.student.dto.EnrollmentRequestDTO;
+import com.rs.Learnin_Management_System.student.service.StudentEnrollmentService;
+
+@Service
+public class StudentEnrollmentServiceImpl implements StudentEnrollmentService {
+
+    @Autowired
+    private EnrollmentRepository enrollmentRepo;
+
+    @Autowired
+    private CourseRepository courseRepo;
+
+    @Autowired
+    private UserRepository userRepo;
+
+    @Autowired
+    private CouponRepository couponRepo;
+
+    @Autowired
+    private UserCouponRepository userCouponRepo;
+
+    @Override
+    public Enrollment enrollInCourse(Long studentId, Long courseId, EnrollmentRequestDTO dto) {
+        // 🔍 Find student
+        User student = userRepo.findById(studentId)
+                .orElseThrow(() -> new RuntimeException("Student not found"));
+
+        // 🔍 Find course
+        Course course = courseRepo.findById(courseId)
+                .orElseThrow(() -> new RuntimeException("Course not found"));
+
+        // 🧾 Use MRP for discount logic
+        BigDecimal mrp = course.getMrp(); // 🟢 change from getPrice() to getMrp()
+        BigDecimal discount = BigDecimal.ZERO;
+        BigDecimal finalPrice = mrp;
+
+        // 💸 Apply coupon if present
+        if (dto.getCouponCode() != null && !dto.getCouponCode().isEmpty()) {
+            Coupon coupon = couponRepo.findByCode(dto.getCouponCode())
+                    .orElseThrow(() -> new RuntimeException("Invalid coupon code"));
+
+            // ❌ Check for expiry
+            if (coupon.getExpiryDate().isBefore(LocalDate.now())) {
+                throw new RuntimeException("Coupon has expired");
+            }
+
+            // ❌ Check for duplicate use
+            if (userCouponRepo.existsByUserIdAndCouponId(student.getId(), coupon.getId())) {
+                throw new RuntimeException("Coupon already used by this student");
+            }
+
+            // ✅ Apply discount
+            BigDecimal amount = coupon.getDiscountAmount();
+            if (coupon.getDiscountType() == DiscountType.Percentage) {
+                discount = mrp.multiply(amount).divide(BigDecimal.valueOf(100));
+            } else {
+                discount = amount;
+            }
+
+            // 💰 Calculate final price
+            finalPrice = mrp.subtract(discount);
+            if (finalPrice.compareTo(BigDecimal.ZERO) < 0) {
+                finalPrice = BigDecimal.ZERO;
+                discount = mrp;
+            }
+
+            // 🧾 Save one-time coupon usage
+            UserCoupon userCoupon = new UserCoupon();
+            userCoupon.setUser(student);
+            userCoupon.setCoupon(coupon);
+            userCouponRepo.save(userCoupon);
+        }
+
+        // 💾 Save enrollment
+        Enrollment enrollment = new Enrollment();
+        enrollment.setStudent(student);
+        enrollment.setCourse(course);
+        enrollment.setEnrollmentDate(LocalDate.now());
+        enrollment.setDiscount(discount);
+        enrollment.setPrice(finalPrice);
+        enrollment.setAppliedCoupon(dto.getCouponCode());
+        enrollment.setPaymentMethod(dto.getPaymentMethod());
+        enrollment.setIsCompleted(dto.getIsCompleted());
+
+        return enrollmentRepo.save(enrollment);
+    }
+
+    @Override
+    public List<Enrollment> getMyEnrollments(Long studentId) {
+        return enrollmentRepo.findByStudentIdAndDeletedDateIsNull(studentId);
+    }
+}

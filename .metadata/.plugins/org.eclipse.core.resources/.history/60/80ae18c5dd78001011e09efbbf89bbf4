@@ -1,0 +1,56 @@
+package com.rs.Learnin_Management_System.seeder;
+
+import com.rs.Learnin_Management_System.admin.entity.CourseChapterContent;
+import com.rs.Learnin_Management_System.admin.entity.CourseModule;
+import com.rs.Learnin_Management_System.admin.repository.CourseChapterContentRepository;
+import com.rs.Learnin_Management_System.admin.repository.CourseModuleRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Random;
+
+@Component
+@RequiredArgsConstructor
+public class CourseChapterContentSeeder implements CommandLineRunner {
+
+    private final CourseChapterContentRepository contentRepository;
+    private final CourseModuleRepository moduleRepository;
+
+    @Override
+    public void run(String... args) {
+        if (contentRepository.count() > 0) {
+            System.out.println("✅ Course content already seeded.");
+            return;
+        }
+
+        List<CourseModule> modules = moduleRepository.findAll();
+        if (modules.isEmpty()) {
+            System.out.println("⚠ No modules found. Please seed modules first.");
+            return;
+        }
+
+        Random random = new Random();
+        String[] fileTypes = {"VIDEO", "PDF", "AUDIO", "TEXT"};
+
+        for (int i = 1; i <= 400; i++) {
+            CourseModule randomModule = modules.get(random.nextInt(modules.size()));
+
+            CourseChapterContent content = new CourseChapterContent();
+            content.setTitle("Content " + i);
+            content.setSequence(random.nextInt(20) + 1); // sequence 1-20
+            content.setFileType(fileTypes[random.nextInt(fileTypes.length)]);
+            content.setFree(random.nextBoolean());
+            content.setDurationMinutes(random.nextInt(15) + 1); // 1-15 mins
+            content.setFilePath("file_" + i + ".mp4");
+            content.setDeletedDate(random.nextBoolean() ? LocalDateTime.now().minusDays(random.nextInt(30)) : null);
+            content.setModule(randomModule);
+
+            contentRepository.save(content);
+        }
+
+        System.out.println("🎯 400 course chapter contents seeded successfully!");
+    }
+}

@@ -1,0 +1,148 @@
+package com.rs.Learnin_Management_System.student.serviceimpl;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+
+import com.rs.Learnin_Management_System.admin.entity.Course;
+import com.rs.Learnin_Management_System.admin.repository.CourseRepository;
+import com.rs.Learnin_Management_System.entity.User;
+import com.rs.Learnin_Management_System.enums.CourseStatus;
+import com.rs.Learnin_Management_System.repository.UserRepository;
+import com.rs.Learnin_Management_System.student.dto.StudentCourseDTO;
+import com.rs.Learnin_Management_System.student.entity.StudentFavorite;
+import com.rs.Learnin_Management_System.student.repository.FavoriteCourseRepository;
+import com.rs.Learnin_Management_System.student.service.StudentCourseService;
+
+@Service
+public class StudentCourseServiceImpl implements StudentCourseService {
+
+    @Autowired
+    private CourseRepository courseRepository;
+
+    @Autowired
+    private UserRepository userRepo;
+
+    @Autowired
+    private FavoriteCourseRepository favoriteRepo;
+
+    // ✅ 1. Get all available courses (published + active)
+    @Override
+    public List<StudentCourseDTO> getAllAvailableCourses() {
+        return courseRepository.findByActiveTrueAndStatus(CourseStatus.PUBLISHED).stream()
+                .map(course -> convertToDto(course, null))
+                .collect(Collectors.toList());
+    }
+
+    // ✅ 2. Get course details by ID (active + published)
+    @Override
+    public StudentCourseDTO getCourseDetails(Long id) {
+        Optional<Course> courseOpt = courseRepository.findByIdAndActiveTrue(id);
+        return courseOpt.map(course -> convertToDto(course, null)).orElse(null);
+    }
+
+    // ✅ 3. Filter by category name and/or isFree
+    @Override
+    public List<StudentCourseDTO> filterCourses(String categoryName, Boolean isFree) {
+        List<Course> courses;
+
+        if (categoryName != null && isFree != null) {
+            courses = courseRepository.findBySubcategoryNameContainingIgnoreCaseAndIsFreeAndActiveTrueAndStatus(
+                    categoryName, isFree, CourseStatus.PUBLISHED);
+        } else if (categoryName != null) {
+            courses = courseRepository.findBySubcategoryNameContainingIgnoreCaseAndActiveTrueAndStatus(
+                    categoryName, CourseStatus.PUBLISHED);
+        } else if (isFree != null) {
+            courses = courseRepository.findByIsFreeAndActiveTrueAndStatus(isFree, CourseStatus.PUBLISHED);
+        } else {
+            courses = courseRepository.findByActiveTrueAndStatus(CourseStatus.PUBLISHED);
+        }
+
+        return courses.stream()
+                .map(course -> convertToDto(course, null))
+                .collect(Collectors.toList());
+    }
+
+    // ✅ 4. Get paginated course list
+    @Override
+    public List<StudentCourseDTO> getCoursesPaginated(int page, int size) {
+        Pageable pageable = PageRequest.of(page, size);
+        return courseRepository.findByActiveTrueAndStatus(CourseStatus.PUBLISHED)
+                .stream()
+                .map(course -> convertToDto(course, null))
+                .collect(Collectors.toList());
+    }
+
+    // ✅ 5. Add course to favorites
+    @Override
+    public void addToFavorites(Long studentId, Long courseId) {
+        User student = getUserById(studentId);
+        Course course = getCourseById(courseId);
+
+        favoriteRepo.findByStudentAndCourse(student, course).ifPresentOrElse(
+                fav -> {}, // Already exists
+                () -> {
+                    StudentFavorite favorite = new StudentFavorite();
+                    favorite.setStudent(student);
+                    favorite.setCourse(course);
+                    favoriteRepo.save(favorite);
+                }
+        );
+    }
+
+    // ✅ 6. Remove course from favorites
+    @Override
+    public void removeFromFavorites(Long studentId, Long courseId) {
+        User student = getUserById(studentId);
+        Course course = getCourseById(courseId);
+        favoriteRepo.deleteByStudentAndCourse(student, course);
+    }
+
+    // ✅ 7. Get all favorite courses of a student
+    @Override
+    public List<StudentCourseDTO> getFavoriteCourses(Long studentId) {
+        User student = getUserById(studentId);
+        return favoriteRepo.findByStudent(student).stream()
+                .map(fav -> convertToDto(fav.getCourse(), true))
+                .collect(Collectors.toList());
+    }
+
+    // ✅ Utility: Convert Course → DTO, with optional favorite logic
+    private StudentCourseDTO convertToDto(Course course, Boolean isFavoriteOverride) {
+        StudentCourseDTO dto = new StudentCourseDTO();
+        dto.setId(course.getId());
+        dto.setTitle(course.getTitle());
+        dto.setDescription(course.getDescription());
+        dto.setMrp(course.getMrp());
+        dto.setDiscount(course.getDiscount());
+        dto.setPrice(course.getPrice());
+      
+        dto.setStatus(course.getStatus());
+        dto.setSubcategoryId(course.getSubcategory() != null ? course.getSubcategory().getId() : null);
+        dto.setUserId(course.getInstructor() != null ? course.getInstructor().getId() : null);
+        dto.setThumbnail(course.getThumbnail());
+        dto.setVideoUrl(course.getVideoUrl());
+
+        if (isFavoriteOverride != null) {
+            dto.setIsFavorite(isFavoriteOverride);
+        }
+
+        return dto;
+    }
+
+    // ✅ Utility: Reusable user + course finders
+    private User getUserById(Long id) {
+        return userRepo.findById(id)
+                .orElseThrow(() -> new RuntimeException("Student not found with ID: " + id));
+    }
+
+    private Course getCourseById(Long id) {
+        return courseRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Course not found with ID: " + id));
+    }
+}

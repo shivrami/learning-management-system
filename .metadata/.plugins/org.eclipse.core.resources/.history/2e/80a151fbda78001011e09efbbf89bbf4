@@ -1,0 +1,110 @@
+package com.rs.Learnin_Management_System.seeder;
+
+
+import com.rs.Learnin_Management_System.admin.entity.Course;
+import com.rs.Learnin_Management_System.admin.entity.SubCategory;
+import com.rs.Learnin_Management_System.admin.repository.CourseRepository;
+import com.rs.Learnin_Management_System.admin.repository.SubCategoryRepository;
+import com.rs.Learnin_Management_System.entity.User;
+import com.rs.Learnin_Management_System.enums.CourseStatus;
+import com.rs.Learnin_Management_System.repository.UserRepository;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+
+@Component
+public class CourseSeeder implements CommandLineRunner {
+
+    private final CourseRepository courseRepository;
+    private final UserRepository userRepository;
+    private final SubCategoryRepository subCategoryRepository;
+
+    public CourseSeeder(CourseRepository courseRepository,
+                        UserRepository userRepository,
+                        SubCategoryRepository subCategoryRepository) {
+        this.courseRepository = courseRepository;
+        this.userRepository = userRepository;
+        this.subCategoryRepository = subCategoryRepository;
+    }
+
+    @Override
+    public void run(String... args) {
+        System.out.println("===== Running CourseSeeder =====");
+
+        // Example: Get Instructor and SubCategory
+        Optional<User> instructor = userRepository.findByEmail("instructor1@example.com");
+        Optional<SubCategory> javaBasics = subCategoryRepository.findById(1L);
+
+        if (instructor.isPresent() && javaBasics.isPresent()) {
+            seedCourse(
+                    "Java Fundamentals",
+                    "Learn the basics of Java programming from scratch.",
+                    new BigDecimal("499.00"),
+                    new BigDecimal("999.00"),
+                    new BigDecimal("50.00"), // discount %
+                    false,
+                    "java_thumb.jpg",
+                    "https://example.com/java-intro.mp4",
+                    CourseStatus.PUBLISHED,
+                    instructor.get(),
+                    javaBasics.get()
+            );
+
+            seedCourse(
+                    "Advanced Java",
+                    "Deep dive into Java advanced concepts.",
+                    new BigDecimal("799.00"),
+                    new BigDecimal("1499.00"),
+                    new BigDecimal("46.67"),
+                    false,
+                    "advanced_java.jpg",
+                    "https://example.com/advanced-java.mp4",
+                   CourseStatus.DRAFT,
+                    instructor.get(),
+                    javaBasics.get()
+            );
+        }
+
+        System.out.println("===== CourseSeeder Finished =====");
+    }
+
+    private void seedCourse(
+            String title,
+            String description,
+            BigDecimal price,
+            BigDecimal mrp,
+            BigDecimal discount,
+            boolean isFree,
+            String thumbnail,
+            String videoUrl,
+            CourseStatus status,
+            User instructor,
+            SubCategory subCategory
+    ) {
+        boolean exists = courseRepository.findAll()
+                .stream()
+                .anyMatch(c -> c.getTitle().equalsIgnoreCase(title));
+
+        if (!exists) {
+            Course course = new Course();
+            course.setTitle(title);
+            course.setDescription(description);
+            course.setPrice(price);
+            course.setMrp(mrp);
+            course.setDiscount(discount);
+            course.setIsFree(isFree);
+            course.setThumbnail(thumbnail);
+            course.setVideoUrl(videoUrl);
+            course.setStatus(status);
+            course.setActive(true);
+            course.setInstructor(instructor);
+            course.setSubCategory(subCategory);
+            courseRepository.save(course);
+            System.out.println("✅ Seeded course: " + title);
+        } else {
+            System.out.println("⚠️ Course already exists: " + title);
+        }
+    }
+}
